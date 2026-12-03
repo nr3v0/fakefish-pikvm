@@ -1,0 +1,18 @@
+# local workspace scaffolding
+# shell and tool history files
+.*_history
+.*history
+.lesshst
+.viminfo
+/ocp/
+bin/
+# secrets
+.env
+.env-*
+!.env.example
+examples/*.env
+.secrets/
+id_rsa*
+*.pem
+*.key
+__pycache__/

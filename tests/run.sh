@@ -1,0 +1,50 @@
+#!/bin/bash
+# Exercises every script against tests/fake-kvmd.py. No KVM and no container needed:
+#   tests/run.sh            (uses ../fakefish-ipmi/lib unless FAKEFISH_LIB is set)
+set -u
+here=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d); port=$((20000 + RANDOM % 20000))
+export FAKEFISH_LIB="${FAKEFISH_LIB:-$here/../fakefish-ipmi/lib/fakefish-lib.sh}" FAKEFISH_STATE_DIR="$work/state"
+export BMC_ENDPOINT="http://127.0.0.1:$port" BMC_USERNAME=admin BMC_PASSWORD='s3cret"x' KVMD_KEY_GAP_MS=0
+python3 "$here/tests/fake-kvmd.py" "$port" "$work/calls.log" & srv=$!
+trap 'kill $srv 2>/dev/null; rm -r "$work"' EXIT
+for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null "http://127.0.0.1:$port/x" && break; sleep 0.2; done
+s="$here/pikvm_scripts"; fails=0
+check() { # description, expected exit code (or "fail" for any non-zero), command...
+  local what=$1 want=$2; shift 2
+  "$@" >"$work/out" 2>"$work/err"; local rc=$?
+  if [ "$rc" = "$want" ] || { [ "$want" = fail ] && [ "$rc" != 0 ]; }; then echo "ok    $what"; else echo "FAIL  $what (exit $rc, wanted $want)"; sed 's/^/        /' "$work/err"; fails=$((fails + 1)); fi
+}
+out_is() { [ "$(cat "$work/out")" = "$1" ] || { echo "FAIL  expected output '$1', got '$(cat "$work/out")'"; fails=$((fails + 1)); }; }
+called() { grep -q "$1" "$work/calls.log" || { echo "FAIL  expected a call matching: $1"; fails=$((fails + 1)); }; }
+iso="http://127.0.0.1:$port/iso/agent.x86_64.iso?token=abc"
+
+check "none: status needs STATUS_PROBE"       1 "$s/status.sh"
+check "none: status from a fixed probe"       0 env STATUS_PROBE=fixed:On "$s/status.sh"; out_is On
+check "none: power off is refused"            1 env STATUS_PROBE=fixed:On "$s/poweroff.sh"
+check "none: restart is refused"              1 env STATUS_PROBE=fixed:On "$s/restart.sh"
+check "none: graceful shutdown is refused"    1 "$s/gracefulshutdown.sh"
+check "atx: status reads the power LED"       0 env POWER_BACKEND=atx "$s/status.sh"; out_is Off
+check "atx: power on"                         0 env POWER_BACKEND=atx "$s/poweron.sh"; called '/api/atx/power {"action": "on"'
+check "atx: restart while on is a hard reset" 0 env POWER_BACKEND=atx "$s/restart.sh"; called '"action": "reset_hard"'
+check "atx: power off is a hard off"          0 env POWER_BACKEND=atx "$s/poweroff.sh"; called '"action": "off_hard"'
+check "wrong password fails"                  fail env POWER_BACKEND=atx BMC_PASSWORD=nope "$s/status.sh"
+check "mount downloads and connects"          0 "$s/mountcd.sh" "$iso"
+called '/api/msd/write_remote {"image": "agent.x86_64.iso"'; called '/api/msd/set_params {"cdrom": "1", "image": "agent.x86_64.iso"}'
+before=$(wc -l <"$work/calls.log")
+check "mounting the same image again is a no-op" 0 "$s/mountcd.sh" "$iso"
+[ $(( $(wc -l <"$work/calls.log") - before )) = 1 ] || { echo "FAIL  second mount made more than the one state read"; fails=$((fails + 1)); }
+check "mount rejects a non-http URL"          1 "$s/mountcd.sh" "file:///etc/passwd"
+check "unmount disconnects"                   0 "$s/unmountcd.sh"; called '/api/msd/set_connected {"connected": "0"}'
+check "unmount with nothing connected"        0 "$s/unmountcd.sh"
+check "boot once, passive"                    0 "$s/bootfromcdonce.sh"
+check "boot once, macro: arms"                0 env BOOT_ONCE_STRATEGY=macro BOOT_MACRO=f11-first-entry "$s/bootfromcdonce.sh"
+[ -f "$work/state/bootonce-armed" ] || { echo "FAIL  macro was not armed"; fails=$((fails + 1)); }
+check "boot once, macro: unknown name fails"  1 env BOOT_ONCE_STRATEGY=macro BOOT_MACRO=nope "$s/bootfromcdonce.sh"
+check "armed macro plays on the next power-on" 0 env POWER_BACKEND=atx BOOT_MACRO=f11-first-entry BOOT_MACRO_START_DELAY_MS=0 BOOT_MACRO_ENTER_COUNT=2 BOOT_MACRO_ENTER_INTERVAL_MS=0 BOOT_MACRO_MENU_DELAY_MS=0 BOOT_MACRO_CONFIRM_DELAY_MS=0 BOOT_MACRO_CONFIRM_INTERVAL_MS=0 "$s/poweron.sh"
+called '/api/hid/events/send_key {"key": "F11"}'; called '/api/hid/events/send_key {"key": "Enter"}'
+[ ! -f "$work/state/bootonce-armed" ] || { echo "FAIL  macro stayed armed"; fails=$((fails + 1)); }
+check "key chords and repeats"                0 bash -c ". '$s/common.sh'; hid_sequence Ctrl+Alt+Delete Downx2 wait:1 a"
+called '/api/hid/events/send_shortcut {"keys": "ControlLeft,AltLeft,Delete"}'; called '{"key": "KeyA"}'
+[ "$(grep -c '"key": "ArrowDown"' "$work/calls.log")" = 2 ] || { echo "FAIL  Downx2 did not send two presses"; fails=$((fails + 1)); }
+echo; [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
