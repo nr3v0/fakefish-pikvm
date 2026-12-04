@@ -20,7 +20,7 @@ urlenc() { jq -rn --arg v "$1" '$v|@uri'; }
 
 # POWER_BACKEND: none  no power wiring (default: the PiKVMs and BliKVMs here have none);
 #                      PowerState comes from STATUS_PROBE and Reset fails with a clear message
-#                pdu   a UniFi PDU outlet (see lib/unifi-pdu for the variables)
+#                pdu   a UniFi PDU outlet (unifi-pdu in the core; variables in the README)
 #                atx   kvmd's ATX buttons and power LED, if the header ever gets wired
 POWER_BACKEND="${POWER_BACKEND:-none}"
 
