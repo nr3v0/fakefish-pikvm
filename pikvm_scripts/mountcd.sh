@@ -12,7 +12,7 @@ ff_lock "media-$BMC_ENDPOINT" || exit 1
 name="${url%%\?*}"; name="${name%%#*}"; name="$(basename "$name" | tr -c 'A-Za-z0-9._\n-' '_')"
 [ -n "$name" ] || { log_error "cannot work out a file name from $url"; exit 1; }
 
-msd=$(kvmd GET /api/msd) || { log_error "cannot read the MSD state"; exit 1; }
+msd=$(kvmd GET /api/msd) || { rc=$?; log_error "cannot read the MSD state"; exit "$rc"; }
 [ "$(jq -r '.result.enabled' <<<"$msd")" = true ] || { log_error "the mass-storage drive is not enabled on this KVM"; exit 1; }
 connected=$(jq -r '.result.drive.connected' <<<"$msd")
 current=$(jq -r '.result.drive.image.name // empty' <<<"$msd")

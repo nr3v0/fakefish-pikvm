@@ -24,7 +24,7 @@ None has power wiring. So:
 
 | Path | What |
 |---|---|
-| `pikvm_scripts/` | The eight contract scripts, `common.sh`, and `play-boot-macro.sh` |
+| `pikvm_scripts/` | The eight contract scripts, `mediastatus.sh`, `common.sh`, and `play-boot-macro.sh` |
 | `tests/` | `fake-kvmd.py` and `run.sh` (`make test`) |
 | `examples/` | Start/stop scripts |
 
@@ -112,3 +112,12 @@ Key tokens are the same on every provider: `Delete`, `KpDelete`, `Enter`, `Esc`,
 `Tab`, `Space`, `F1`-`F12`, letters, digits, chords like `Ctrl+Alt+Delete`, repeats like `Downx3`, and
 `wait:<ms>`. Shipped profiles: `default` (the sequence the multiaz mini PCs used), `f11-first-entry` and
 `example-script` (templates, not tried on any machine).
+
+## Login failures and media state
+
+- A script exits **3** when the device rejects the caller's user name or password, and FakeFish
+  answers **401**. Any other failure exits 1 (400, or 503 for a status read).
+- `mediastatus.sh` prints what the device has attached as the virtual CD, or nothing. FakeFish runs
+  it for `GET VirtualMedia/Cd`, so the answer is right after a container restart and after a change
+  made on the device itself. `FAKEFISH_MEDIA_STATE=memory` turns that off.
+- kvmd answers 401 or 403 for a bad login; both become exit 3.
