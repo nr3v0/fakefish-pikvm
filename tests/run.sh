@@ -28,15 +28,19 @@ check "atx: status reads the power LED"       0 env POWER_BACKEND=atx "$s/status
 check "atx: power on"                         0 env POWER_BACKEND=atx "$s/poweron.sh"; called '/api/atx/power {"action": "on"'
 check "atx: restart while on is a hard reset" 0 env POWER_BACKEND=atx "$s/restart.sh"; called '"action": "reset_hard"'
 check "atx: power off is a hard off"          0 env POWER_BACKEND=atx "$s/poweroff.sh"; called '"action": "off_hard"'
-check "wrong password fails"                  fail env POWER_BACKEND=atx BMC_PASSWORD=nope "$s/status.sh"
+check "wrong password exits 3"                3 env POWER_BACKEND=atx BMC_PASSWORD=nope "$s/status.sh"
 check "mount downloads and connects"          0 "$s/mountcd.sh" "$iso"
 called '/api/msd/write_remote {"image": "agent.x86_64.iso"'; called '/api/msd/set_params {"cdrom": "1", "image": "agent.x86_64.iso"}'
 before=$(wc -l <"$work/calls.log")
 check "mounting the same image again is a no-op" 0 "$s/mountcd.sh" "$iso"
 [ $(( $(wc -l <"$work/calls.log") - before )) = 1 ] || { echo "FAIL  second mount made more than the one state read"; fails=$((fails + 1)); }
 check "mount rejects a non-http URL"          1 "$s/mountcd.sh" "file:///etc/passwd"
+check "media status prints the connected image" 0 "$s/mediastatus.sh"; out_is agent.x86_64.iso
+check "wrong password exits 3: mount"         3 env BMC_PASSWORD=nope "$s/mountcd.sh" "$iso"
+check "wrong password exits 3: media status"  3 env BMC_PASSWORD=nope "$s/mediastatus.sh"
 check "unmount disconnects"                   0 "$s/unmountcd.sh"; called '/api/msd/set_connected {"connected": "0"}'
 check "unmount with nothing connected"        0 "$s/unmountcd.sh"
+check "media status prints nothing when disconnected" 0 "$s/mediastatus.sh"; out_is ""
 check "boot once, passive"                    0 "$s/bootfromcdonce.sh"
 check "boot once, macro: arms"                0 env BOOT_ONCE_STRATEGY=macro BOOT_MACRO=f11-first-entry "$s/bootfromcdonce.sh"
 [ -f "$work/state/bootonce-armed" ] || { echo "FAIL  macro was not armed"; fails=$((fails + 1)); }

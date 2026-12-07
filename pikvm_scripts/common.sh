@@ -10,11 +10,17 @@ case "$BMC_ENDPOINT" in *://*) KVMD_BASE="${BMC_ENDPOINT%/}" ;; *) KVMD_BASE="ht
 
 # kvmd METHOD PATH [curl options]: one API call, JSON on stdout. Credentials go to curl on
 # stdin as a config file, so they never appear in the process list.
+# Exit code 3 means kvmd rejected the user name or password (401 or 403): FakeFish answers 401.
 kvmd() {
   local method=$1 path=$2; shift 2
-  local u=${BMC_USERNAME//\\/\\\\} p=${BMC_PASSWORD//\\/\\\\}
-  printf 'header = "X-KVMD-User: %s"\nheader = "X-KVMD-Passwd: %s"\n' "${u//\"/\\\"}" "${p//\"/\\\"}" |
-    curl -K - -sS -k --fail-with-body --max-time "${KVMD_TIMEOUT:-20}" -X "$method" "$@" "$KVMD_BASE$path"
+  local u=${BMC_USERNAME//\\/\\\\} p=${BMC_PASSWORD//\\/\\\\} out rc http
+  out=$(printf 'header = "X-KVMD-User: %s"\nheader = "X-KVMD-Passwd: %s"\n' "${u//\"/\\\"}" "${p//\"/\\\"}" |
+    curl -K - -sS -k --fail-with-body --max-time "${KVMD_TIMEOUT:-20}" -X "$method" -w '\n%{http_code}' "$@" "$KVMD_BASE$path")
+  rc=$?
+  http=${out##*$'\n'}
+  [ "$out" = "$http" ] || printf '%s\n' "${out%$'\n'*}"
+  case "$http" in 401|403) log_error "kvmd on $BMC_ENDPOINT rejected the credentials (HTTP $http)"; return "$FF_AUTH_EXIT" ;; esac
+  return "$rc"
 }
 urlenc() { jq -rn --arg v "$1" '$v|@uri'; }
 
