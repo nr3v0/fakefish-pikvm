@@ -26,7 +26,9 @@ None has power wiring. So:
 |---|---|
 | `pikvm_scripts/` | The eight contract scripts, `mediastatus.sh`, `common.sh`, and `play-boot-macro.sh` |
 | `tests/` | `fake-kvmd.py` and `run.sh` (`make test`) |
-| `examples/` | Start/stop scripts |
+| `examples/` | Start/stop scripts for throw-away containers |
+| `quadlet/`, `quadlet.mk` | Quadlet template and the `render` / `install` targets |
+| `.github/workflows/` | Build and push on a version tag |
 
 ## Behaviour worth knowing
 
@@ -113,6 +115,26 @@ Key tokens are the same on every provider: `Delete`, `KpDelete`, `Enter`, `Esc`,
 `wait:<ms>`. Shipped profiles: `default` (the sequence the multiaz mini PCs used), `f11-first-entry` and
 `example-script` (templates, not tried on any machine).
 
+### Screen checks
+
+A macro on timing alone sends its navigation keys whether or not the menu appeared: into a login prompt, if the
+machine booted its disk instead. With a check the macro looks at the screen between the two halves:
+
+| Variable | Meaning |
+|---|---|
+| `BOOT_MACRO_MENU_CHECK` | Checked after the enter keys. The navigation keys are only sent once it passes; otherwise the macro fails and sends nothing more |
+| `BOOT_MACRO_MENU_TIMEOUT_MS` | How long to wait for it, default 20000 |
+| `BOOT_MACRO_RESULT_CHECK` | Checked after the confirm keys; the macro fails if it does not pass |
+| `BOOT_MACRO_RESULT_TIMEOUT_MS` | How long to wait for it, default 60000 |
+
+A check is `bright:<n>` (mean screen brightness, 0 to 255, at least n), `dark:<n>` (at most n) or `text:<regex>`
+(the text on the screen matches, case ignored). A `.sh` macro can call `wait_for_screen <check> [timeout-ms]`
+itself. Both are off unless set.
+
+On a PiKVM or BliKVM only `text:` is available: kvmd takes the snapshot and runs its own OCR
+(`/api/streamer/snapshot?ocr=true`; `KVMD_OCR_LANGS`, default `eng`). Example:
+`BOOT_MACRO_MENU_CHECK='text:boot (menu|override)'`. Not run against a real KVM.
+
 ## Login failures and media state
 
 - A script exits **3** when the device rejects the caller's user name or password, and FakeFish
@@ -121,3 +143,31 @@ Key tokens are the same on every provider: `Delete`, `KpDelete`, `Enter`, `Esc`,
   it for `GET VirtualMedia/Cd`, so the answer is right after a container restart and after a change
   made on the device itself. `FAKEFISH_MEDIA_STATE=memory` turns that off.
 - kvmd answers 401 or 403 for a bad login; both become exit 3.
+
+## Persistent service (Quadlet)
+
+The same in every FakeFish provider repository (`quadlet.mk`, `quadlet/`):
+
+```sh
+cp .env.example .env      # INSTANCES="<name>=<KVM address>=<port> ..."
+make render               # one unit per machine in out/, from quadlet/*.container.tpl (envsubst)
+make diff                 # compare with the installed units
+make install              # copy to ~/.config/containers/systemd/, restart the user services
+make status
+make uninstall
+```
+
+Each machine gets a rootless user unit `fakefish-<name>.service` that publishes its port, shares a lock folder
+with the other instances on the host, and reads its settings from `~/.config/fakefish/fakefish-<name>.env`
+(created from `quadlet/instance.env.example` on the first install; edit it, then restart the unit). An installed
+unit that differs from the rendered one is not replaced unless you pass `FORCE=1`. With linger enabled
+the units start at boot. For a registry image set `IMAGE=<registry>/<org>/fakefish-...` on the make command line
+and uncomment `AutoUpdate=registry` in the template.
+
+## Releases
+
+`.github/workflows/release.yml` runs when a tag `vX.Y.Z` is pushed: tests, builds the image and pushes it with
+that tag. By default it pushes to `ghcr.io/<owner>` with the workflow's own token and does not touch `latest`.
+Repository variables change that: `REGISTRY`, `RUNNER` (a registry that is not reachable from the internet needs a
+self-hosted runner), `PUSH_LATEST=true`, and the secrets `REGISTRY_USER` / `REGISTRY_PASSWORD`. The workflow has
+not run yet.

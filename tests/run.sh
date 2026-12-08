@@ -48,6 +48,16 @@ check "boot once, macro: unknown name fails"  1 env BOOT_ONCE_STRATEGY=macro BOO
 check "armed macro plays on the next power-on" 0 env POWER_BACKEND=atx BOOT_MACRO=f11-first-entry BOOT_MACRO_START_DELAY_MS=0 BOOT_MACRO_ENTER_COUNT=2 BOOT_MACRO_ENTER_INTERVAL_MS=0 BOOT_MACRO_MENU_DELAY_MS=0 BOOT_MACRO_CONFIRM_DELAY_MS=0 BOOT_MACRO_CONFIRM_INTERVAL_MS=0 "$s/poweron.sh"
 called '/api/hid/events/send_key {"key": "F11"}'; called '/api/hid/events/send_key {"key": "Enter"}'
 [ ! -f "$work/state/bootonce-armed" ] || { echo "FAIL  macro stayed armed"; fails=$((fails + 1)); }
+m="BOOT_MACRO=f11-first-entry BOOT_MACRO_START_DELAY_MS=0 BOOT_MACRO_ENTER_COUNT=1 BOOT_MACRO_ENTER_INTERVAL_MS=0 BOOT_MACRO_MENU_DELAY_MS=0 BOOT_MACRO_CONFIRM_DELAY_MS=0 BOOT_MACRO_CONFIRM_INTERVAL_MS=0 SCREEN_CHECK_INTERVAL_MS=50"
+check "screen text needs a video signal"       1 bash -c ". '$s/common.sh'; screen_text"
+echo "Red Hat Enterprise Linux 9.6 login:" > "$work/screen.txt"; : > "$work/calls.log"
+check "menu check fails on another screen"     1 env $m BOOT_MACRO_MENU_CHECK='text:boot (menu|override)' BOOT_MACRO_MENU_TIMEOUT_MS=200 bash -c ". '$s/common.sh'; run_boot_macro"
+called '{"key": "F11"}'; grep -q '"Enter"' "$work/calls.log" && { echo "FAIL  navigation keys were sent without the menu"; fails=$((fails + 1)); }
+echo "Please select boot device: Boot Menu" > "$work/screen.txt"
+check "menu check passes on the boot menu"     0 env $m BOOT_MACRO_MENU_CHECK='text:boot (menu|override)' bash -c ". '$s/common.sh'; run_boot_macro"
+called '{"key": "Enter"}'
+check "result check fails without the text"    1 env $m BOOT_MACRO_RESULT_CHECK=text:CoreOS BOOT_MACRO_RESULT_TIMEOUT_MS=200 bash -c ". '$s/common.sh'; run_boot_macro"
+check "a brightness check is refused here"     1 env $m BOOT_MACRO_MENU_CHECK=bright:60 bash -c ". '$s/common.sh'; run_boot_macro"
 check "key chords and repeats"                0 bash -c ". '$s/common.sh'; hid_sequence Ctrl+Alt+Delete Downx2 wait:1 a"
 called '/api/hid/events/send_shortcut {"keys": "ControlLeft,AltLeft,Delete"}'; called '{"key": "KeyA"}'
 [ "$(grep -c '"key": "ArrowDown"' "$work/calls.log")" = 2 ] || { echo "FAIL  Downx2 did not send two presses"; fails=$((fails + 1)); }
