@@ -101,3 +101,11 @@ hid_sequence() {
     done
   done
 }
+
+# Screen check for the boot macro (BOOT_MACRO_MENU_CHECK=text:<regex> and friends): kvmd takes
+# a snapshot and runs its own OCR on it. Needs the streamer and tesseract on the KVM (both are
+# part of PiKVM OS). Brightness checks (bright: / dark:) are not available here.
+screen_text() {
+  kvmd GET "/api/streamer/snapshot?ocr=true&ocr_langs=${KVMD_OCR_LANGS:-eng}" \
+    || { log_error "could not read the screen through kvmd (no video signal, or no OCR on this KVM?)"; return 1; }
+}

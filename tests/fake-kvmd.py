@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A tiny stand-in for kvmd, enough to exercise the scripts: /api/atx, /api/msd, /api/hid.
 Usage: fake-kvmd.py <port> <logfile>. Also serves /iso/<name> so mountcd.sh has a URL to probe."""
-import json, sys
+import json
+import os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -56,6 +57,17 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/msd/set_connected":
             state["connected"] = q["connected"] == "1"
             return self.reply()
+        if u.path == "/api/streamer/snapshot":
+            try:
+                body = open(os.path.join(os.path.dirname(sys.argv[2]), "screen.txt"), "rb").read()
+            except OSError:
+                return self.reply(code=503)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if u.path.startswith("/api/hid/events/"):
             return self.reply()
         self.reply(code=404)
