@@ -61,4 +61,22 @@ check "a brightness check is refused here"     1 env $m BOOT_MACRO_MENU_CHECK=br
 check "key chords and repeats"                0 bash -c ". '$s/common.sh'; hid_sequence Ctrl+Alt+Delete Downx2 wait:1 a"
 called '/api/hid/events/send_shortcut {"keys": "ControlLeft,AltLeft,Delete"}'; called '{"key": "KeyA"}'
 [ "$(grep -c '"key": "ArrowDown"' "$work/calls.log")" = 2 ] || { echo "FAIL  Downx2 did not send two presses"; fails=$((fails + 1)); }
+check "keys: keypad, raw code and right-hand modifier" 0 bash -c ". '$s/common.sh'; hid_sequence KpEnter 0x63 RShift+F12"
+called '{"key": "NumpadEnter"}'; called '{"key": "NumpadDecimal"}'; called '{"keys": "ShiftRight,F12"}'
+: > "$work/calls.log"
+check "keys: a code kvmd cannot name sends nothing" 1 bash -c ". '$s/common.sh'; hid_sequence Enter 0xE8"
+grep -q hid/events "$work/calls.log" && { echo "FAIL  keys were sent before the unknown one was noticed"; fails=$((fails + 1)); }
+# PDU backend: the outlet is switched with the instance's key, so kvmd has to accept the caller first.
+mkdir -p "$work/bin" "$work/locks"
+cat > "$work/bin/unifi-pdu" <<'EOF3'
+#!/bin/bash
+echo "pdu $*" >> "$FAKE_LOG"; [ "$1" = status ] && echo Off; exit 0
+EOF3
+chmod +x "$work/bin/unifi-pdu"
+pdu="env FAKE_LOG=$work/calls.log POWER_BACKEND=pdu UNIFI_PDU_BIN=$work/bin/unifi-pdu FAKEFISH_LOCK_DIR=$work/locks"
+check "pdu: reading the outlet needs no login"     0 $pdu BMC_PASSWORD=wrong "$s/status.sh"
+check "pdu: a wrong login switches nothing"        3 $pdu BMC_PASSWORD=wrong "$s/poweron.sh"
+check "pdu: restart with a wrong login"            3 $pdu BMC_PASSWORD=wrong "$s/restart.sh"
+grep -q "pdu on\|pdu cycle" "$work/calls.log" && { echo "FAIL  the outlet was switched for a caller kvmd rejected"; fails=$((fails + 1)); }
+check "pdu: the right login switches the outlet"   fail $pdu POWER_WAIT_SECONDS=0 "$s/poweron.sh"; called 'pdu on'
 echo; [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
