@@ -17,7 +17,7 @@ msd=$(kvmd GET /api/msd) || { rc=$?; log_error "cannot read the MSD state"; exit
 connected=$(jq -r '.result.drive.connected' <<<"$msd")
 current=$(jq -r '.result.drive.image.name // empty' <<<"$msd")
 have_size=$(jq -r --arg n "$name" '.result.storage.images[$n] | select(.complete) | .size // empty' <<<"$msd")
-want_size=$(curl -sILk --max-time 20 "$url" | tr -d '\r' | awk 'tolower($1)=="content-length:"{v=$2} END{print v}')
+media_head "$url"; want_size=$MEDIA_WANT_SIZE
 
 disconnect() { [ "$connected" = true ] && kvmd POST "/api/msd/set_connected?connected=0" >/dev/null; connected=false; }
 

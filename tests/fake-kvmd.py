@@ -32,6 +32,8 @@ class H(BaseHTTPRequestHandler):
         if u.path.startswith("/api/") and (self.headers.get("X-KVMD-User"), self.headers.get("X-KVMD-Passwd")) != ("admin", "s3cret\"x"):
             return self.reply(code=403)
         log.write("%s %s %s\n" % (self.command, u.path, json.dumps(q, sort_keys=True)))
+        if u.path == "/api/auth/check":
+            return self.reply({})
         if u.path == "/api/atx":
             return self.reply({"enabled": True, "busy": False, "leds": {"power": state["power"], "hdd": False}})
         if u.path == "/api/atx/power":
